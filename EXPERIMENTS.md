@@ -18,7 +18,7 @@ table, marked "no", and the next step builds on the last one that did.
 | # | change | why I expected it to help | config | fold 0 | fold 1 | fold 2 | fold 3 | out-of-fold | kept? |
 |---|---|---|---|---|---|---|---|---|---|
 | 0 | the reference, your own run (about 0.194) | | `configs/reference.yaml` | | | | | | yes |
-| 1 | | | | | | | | | |
+| 1 | learning rate 2e-3 → 1e-3 | A lower learning rate may make training more stable | `configs/lr1e-3.yaml` | 0.1791 | 0.1864 | 0.2331 | 0.1778 | 0.1974 | no |
 | 2 | | | | | | | | | |
 | 3 | | | | | | | | | |
 | 4 | | | | | | | | | |

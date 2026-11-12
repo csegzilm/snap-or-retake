@@ -157,6 +157,16 @@ the out-of-fold RMSE, which is 0.194 for the reference. The fold split is by
 into 4 folds of 370 to 560 photographs, and no page or layout is on both
 sides.
 
+Calculate the per-fold and pooled out-of-fold RMSE from a run's four
+validation files:
+
+```bash
+python scripts/oof.py models/reference
+```
+
+Pass the output folder used for training instead of `models/reference` when
+you used `--out`. The script pools only rows with `eval_ok == 1`.
+
 Everything that changes the result is in `configs/reference.yaml`. To try
 something, copy it (`cp configs/reference.yaml configs/my_try.yaml`), change
 the copy, and pass `--config configs/my_try.yaml` to `train`. Keep every
