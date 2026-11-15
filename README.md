@@ -174,6 +174,11 @@ averaging their predictions, for example:
 python scripts/oof.py models/image1024 models/wide1024
 ```
 
+To recompute OOF predictions from checkpoints with test-time augmentation, use
+`scripts/oof_from_checkpoints.py` with the same model folders, then score its
+output with `scripts/oof.py`. The `--hflip` flag averages original and mirrored
+inference; `src.predict` supports the same flag for submissions.
+
 Everything that changes the result is in `configs/reference.yaml`. To try
 something, copy it (`cp configs/reference.yaml configs/my_try.yaml`), change
 the copy, and pass `--config configs/my_try.yaml` to `train`. Keep every
@@ -227,13 +232,13 @@ a result: the run starts before the seed is set.
 | `configs/reference.yaml` | data paths, image size, the network's widths, the training schedule |
 | `src/config.py` | reads the config; the seed, the device, mixed precision |
 | `src/data.py` | the tables, the folds, grey/RGB letterboxing, and augmentation |
-| `src/model.py` | the reference SmallCNN, optional pretrained ResNet-18/34/50 and ConvNeXt-Tiny, and checkpoint loading |
+| `src/model.py` | the reference SmallCNN, optional pretrained ResNet-18/34/50, ConvNeXt-Tiny and Swin-T, and checkpoint loading |
 | `src/loss.py` | the loss, and how the network's output becomes a prediction: change the two together |
 | `src/optim.py` | the parameter groups and the learning-rate schedule |
 | `src/evaluate.py` | predictions for a set of photographs, and the RMSE |
 | `src/prepare.py` | resizes every photograph once to 1024 px on the long side |
 | `src/train.py` | one training run, on three folds or on all of them: puts the pieces above together |
-| `src/predict.py` | one or more checkpoints in, a submission out |
+| `src/predict.py` | one or more checkpoints in, a submission out; optional horizontal-flip test-time augmentation |
 | `src/tracking.py` | the Weights & Biases logging of `train.py` |
 | `scripts/sanity.py` | the checks before training (lab 4) |
 | `scripts/check_submission.py` | checks a submission file before you upload it |
@@ -242,9 +247,9 @@ a result: the run starts before the seed is set.
 | `Dockerfile`, `docker-compose*.yml`, `requirements.txt` | lab 3's environment, unchanged |
 
 The `configs/pretrained_*.yaml` experiments use torchvision's ImageNet-pretrained
-ResNet-18/34/50 or ConvNeXt-Tiny weights. The first run of each architecture
-needs internet access to download its weights; torchvision caches them for
-later runs.
+ResNet-18/34/50, ConvNeXt-Tiny or Swin-T weights. The first run of each
+architecture needs internet access to download its weights; torchvision
+caches them for later runs.
 
 The choices, and the lab each one comes from:
 

@@ -10,14 +10,19 @@ from src.loss import to_prediction
 
 
 @torch.no_grad()
-def predict(model: nn.Module, loader, amp: bool = True) -> np.ndarray:
+def predict(model: nn.Module, loader, amp: bool = True, hflip: bool = False) -> np.ndarray:
     """Usability in [0, 1] for every photograph of the loader, in order."""
     dev = device()
     model.to(dev).eval()
     out = []
     for x, _ in loader:
+        x = x.to(dev, non_blocking=True)
         with autocast(dev, amp):
-            out.append(to_prediction(model(x.to(dev, non_blocking=True))).cpu())
+            prediction = to_prediction(model(x))
+            if hflip:
+                flipped = to_prediction(model(torch.flip(x, dims=(-1,))))
+                prediction = (prediction + flipped) / 2
+            out.append(prediction.cpu())
     return torch.cat(out).numpy()
 
 

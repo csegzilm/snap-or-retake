@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 from torchvision.models import (
     ConvNeXt_Tiny_Weights, ResNet18_Weights, ResNet34_Weights, ResNet50_Weights,
-    convnext_tiny, resnet18, resnet34, resnet50,
+    Swin_T_Weights, convnext_tiny, resnet18, resnet34, resnet50, swin_t,
 )
 
 
@@ -110,6 +110,22 @@ class PretrainedConvNeXt(nn.Module):
         return self.backbone((x - self.mean) / self.std).squeeze(1)
 
 
+class PretrainedSwin(nn.Module):
+    def __init__(self, prior: float, pretrained: bool):
+        super().__init__()
+        weights = Swin_T_Weights.DEFAULT if pretrained else None
+        self.backbone = swin_t(weights=weights)
+        self.backbone.head = nn.Linear(self.backbone.head.in_features, 1)
+        p = min(max(float(prior), 1e-3), 1 - 1e-3)
+        nn.init.normal_(self.backbone.head.weight, std=1e-3)
+        nn.init.constant_(self.backbone.head.bias, math.log(p / (1 - p)))
+        self.register_buffer("mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1))
+        self.register_buffer("std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.backbone((x - self.mean) / self.std).squeeze(1)
+
+
 def build_model(cfg: dict, prior: float = 0.5, pretrained: bool = False) -> nn.Module:
     m = cfg["model"]
     architecture = m.get("architecture", "smallcnn")
@@ -117,6 +133,8 @@ def build_model(cfg: dict, prior: float = 0.5, pretrained: bool = False) -> nn.M
         return PretrainedResNet(architecture, prior, pretrained)
     if architecture == "convnext_tiny":
         return PretrainedConvNeXt(prior, pretrained)
+    if architecture == "swin_t":
+        return PretrainedSwin(prior, pretrained)
     if architecture != "smallcnn":
         raise ValueError(f"unknown model architecture: {architecture}")
     return SmallCNN(m["widths"], m["stem_stride"], m["stem_kernel"], m["dropout"], prior,

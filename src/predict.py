@@ -26,6 +26,8 @@ def main() -> None:
     ap.add_argument("--out", default="submissions/reference.csv")
     ap.add_argument("--batch-size", type=int, default=32)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--hflip", action="store_true",
+                    help="average predictions for the original and horizontally flipped images")
     a = ap.parse_args()
 
     preds, sub = [], None
@@ -40,7 +42,7 @@ def main() -> None:
         dl = DataLoader(Photos(paths, size=cfg["data"]["image_size"],
                                channels=cfg["data"].get("channels", 1)),
                         batch_size=a.batch_size, num_workers=a.workers)
-        preds.append(predict(model, dl, cfg["train"]["amp"]))
+        preds.append(predict(model, dl, cfg["train"]["amp"], hflip=a.hflip))
         print(f"{ck}: mean {preds[-1].mean():.4f}, sd {preds[-1].std():.4f}")
 
     sub[TARGET] = np.clip(np.mean(preds, axis=0), 0, 1).round(5)
