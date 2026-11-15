@@ -37,7 +37,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from src import tracking
 from src.config import autocast, device, load_config, seed_everything
@@ -77,7 +77,8 @@ def main() -> None:
     d, t = cfg["data"], cfg["train"]
     # The run's name ends up in every file it writes; keep it unique if you
     # change something that is not in it (or pass another --out).
-    name = f"smallcnn_{d['image_size']}_fold{a.fold}_seed{cfg['seed']}"
+    architecture = cfg["model"].get("architecture", "smallcnn")
+    name = f"{architecture}_{d['image_size']}_fold{a.fold}_seed{cfg['seed']}"
     # Weights & Biases, before the seed is set: whatever the logging does, it
     # cannot change a random number the training draws. The --out folder is
     # the group, so the four fold runs of one experiment sit together.
@@ -108,9 +109,18 @@ def main() -> None:
     # augmentation in each worker process.
     def loader(rows, augment):
         ds = Photos([cache_path(cfg, "train", i) for i in rows["image_id"]], rows[TARGET],
-                    size=d["image_size"], augment=augment, max_shift=t["max_shift"])
+                    size=d["image_size"], augment=augment, max_shift=t["max_shift"],
+                    channels=d.get("channels", 1))
         g = torch.Generator().manual_seed(cfg["seed"])
-        return DataLoader(ds, batch_size=t["batch_size"], shuffle=augment, drop_last=augment,
+        sampler = None
+        if augment and t.get("family_balanced", False):
+            counts = rows["family"].value_counts()
+            weights = rows["family"].map(lambda family: 1.0 / counts[family]).to_numpy(
+                dtype=np.float64, copy=True
+            )
+            sampler = WeightedRandomSampler(weights, len(rows), replacement=True, generator=g)
+        return DataLoader(ds, batch_size=t["batch_size"], shuffle=augment and sampler is None,
+                          sampler=sampler, drop_last=augment,
                           num_workers=t["num_workers"], pin_memory=True, generator=g,
                           worker_init_fn=worker_init, persistent_workers=t["num_workers"] > 0)
 
@@ -123,11 +133,13 @@ def main() -> None:
     # validation fold) and stored inside the model, so they travel with the
     # checkpoint and predict.py applies exactly the same standardisation.
     dev = device()
-    model = build_model(cfg, prior=float(tr[TARGET].mean()))
-    mean, std = pixel_stats(Photos([cache_path(cfg, "train", i) for i in tr["image_id"]],
-                                   size=d["image_size"]))
-    model.in_mean.fill_(mean)
-    model.in_std.fill_(std)
+    model = build_model(cfg, prior=float(tr[TARGET].mean()),
+                        pretrained=cfg["model"].get("pretrained", False))
+    if cfg["model"].get("architecture", "smallcnn") == "smallcnn":
+        mean, std = pixel_stats(Photos([cache_path(cfg, "train", i) for i in tr["image_id"]],
+                                       size=d["image_size"], channels=d.get("channels", 1)))
+        model.in_mean.fill_(mean)
+        model.in_std.fill_(std)
     model.to(dev)
 
     # --- 5. Optimiser and schedule. AdamW with decoupled weight decay; the

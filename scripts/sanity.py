@@ -46,16 +46,18 @@ def one_batch(cfg: dict, n: int) -> tuple[torch.Tensor, torch.Tensor, float]:
     paths = [cache_path(cfg, "train", i) for i in rows["image_id"]]
     if not paths[0].exists():
         sys.exit(f"{paths[0]} is missing: run python -m src.prepare first")
-    ds = Photos(paths, rows[TARGET], size=cfg["data"]["image_size"])
+    ds = Photos(paths, rows[TARGET], size=cfg["data"]["image_size"],
+                channels=cfg["data"].get("channels", 1))
     x, y = zip(*(ds[i] for i in range(n)), strict=True)
     return torch.stack(x), torch.stack(y), float(df[TARGET].mean())
 
 
 def fresh(cfg: dict, prior: float, x: torch.Tensor, dev: torch.device) -> torch.nn.Module:
     """A new network as train.py builds it: output bias at the training mean, input standardised."""
-    model = build_model(cfg, prior=prior)
-    model.in_mean.fill_(float(x.mean()))
-    model.in_std.fill_(float(x.std()))
+    model = build_model(cfg, prior=prior, pretrained=cfg["model"].get("pretrained", False))
+    if cfg["model"].get("architecture", "smallcnn") == "smallcnn":
+        model.in_mean.fill_(float(x.mean()))
+        model.in_std.fill_(float(x.std()))
     return model.to(dev)
 
 

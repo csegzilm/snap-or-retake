@@ -10,6 +10,7 @@ from pathlib import Path
 
 import torch
 import torch.nn as nn
+from torchvision.models import ResNet18_Weights, ResNet34_Weights, resnet18, resnet34
 
 
 def conv_block(c_in: int, c_out: int, stride: int = 1, kernel: int = 3) -> nn.Sequential:
@@ -37,9 +38,9 @@ class SmallCNN(nn.Module):
     """
 
     def __init__(self, widths=(8, 16, 32, 64), stem_stride: int = 4, stem_kernel: int = 7,
-                 dropout: float = 0.0, prior: float = 0.5):
+                 dropout: float = 0.0, prior: float = 0.5, in_channels: int = 1):
         super().__init__()
-        layers = [conv_block(1, widths[0], stride=stem_stride, kernel=stem_kernel)]
+        layers = [conv_block(in_channels, widths[0], stride=stem_stride, kernel=stem_kernel)]
         for c_in, c_out in zip(widths[:-1], widths[1:], strict=True):
             layers += [conv_block(c_in, c_out), nn.MaxPool2d(2)]
         self.features = nn.Sequential(*layers)
@@ -64,9 +65,37 @@ class SmallCNN(nn.Module):
         return self.head(self.drop(f)).squeeze(1)
 
 
-def build_model(cfg: dict, prior: float = 0.5) -> SmallCNN:
+class PretrainedResNet(nn.Module):
+    def __init__(self, architecture: str, prior: float, pretrained: bool):
+        super().__init__()
+        if architecture == "resnet18":
+            weights = ResNet18_Weights.DEFAULT if pretrained else None
+            self.backbone = resnet18(weights=weights)
+        elif architecture == "resnet34":
+            weights = ResNet34_Weights.DEFAULT if pretrained else None
+            self.backbone = resnet34(weights=weights)
+        else:
+            raise ValueError(f"unsupported pretrained architecture: {architecture}")
+        self.backbone.fc = nn.Linear(self.backbone.fc.in_features, 1)
+        p = min(max(float(prior), 1e-3), 1 - 1e-3)
+        nn.init.normal_(self.backbone.fc.weight, std=1e-3)
+        nn.init.constant_(self.backbone.fc.bias, math.log(p / (1 - p)))
+        self.register_buffer("mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1))
+        self.register_buffer("std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.backbone((x - self.mean) / self.std).squeeze(1)
+
+
+def build_model(cfg: dict, prior: float = 0.5, pretrained: bool = False) -> nn.Module:
     m = cfg["model"]
-    return SmallCNN(m["widths"], m["stem_stride"], m["stem_kernel"], m["dropout"], prior)
+    architecture = m.get("architecture", "smallcnn")
+    if architecture in {"resnet18", "resnet34"}:
+        return PretrainedResNet(architecture, prior, pretrained)
+    if architecture != "smallcnn":
+        raise ValueError(f"unknown model architecture: {architecture}")
+    return SmallCNN(m["widths"], m["stem_stride"], m["stem_kernel"], m["dropout"], prior,
+                    in_channels=cfg["data"].get("channels", 1))
 
 
 def load_checkpoint(path: str | Path) -> tuple[nn.Module, dict]:

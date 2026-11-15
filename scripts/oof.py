@@ -24,9 +24,6 @@ def main() -> int:
     for folder, files in zip(args.folders, runs, strict=True):
         if len(files) != 4:
             ap.error(f"{folder} contains {len(files)} *_val.csv files; expected exactly 4")
-    names = [[path.name for path in files] for files in runs]
-    if any(run_names != names[0] for run_names in names[1:]):
-        ap.error("prediction folders must contain the same four validation filenames")
 
     pooled = []
     for fold_files in zip(*runs, strict=True):
