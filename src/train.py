@@ -96,6 +96,8 @@ def main() -> None:
     else:
         k = int(a.fold)
         tr, va = df[df["fold"] != k], df[df["fold"] == k]
+    if t.get("eval_ok_only", False):
+        tr = tr[tr["eval_ok"] == 1]
     print(f"{name}: {len(tr)} training photographs, {len(va)} validation")
 
     # --- 3. Data loaders. They read the 1024 px copies written by prepare.py
