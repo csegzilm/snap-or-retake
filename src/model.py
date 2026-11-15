@@ -10,7 +10,10 @@ from pathlib import Path
 
 import torch
 import torch.nn as nn
-from torchvision.models import ResNet18_Weights, ResNet34_Weights, resnet18, resnet34
+from torchvision.models import (
+    ConvNeXt_Tiny_Weights, ResNet18_Weights, ResNet34_Weights, ResNet50_Weights,
+    convnext_tiny, resnet18, resnet34, resnet50,
+)
 
 
 def conv_block(c_in: int, c_out: int, stride: int = 1, kernel: int = 3) -> nn.Sequential:
@@ -74,6 +77,9 @@ class PretrainedResNet(nn.Module):
         elif architecture == "resnet34":
             weights = ResNet34_Weights.DEFAULT if pretrained else None
             self.backbone = resnet34(weights=weights)
+        elif architecture == "resnet50":
+            weights = ResNet50_Weights.DEFAULT if pretrained else None
+            self.backbone = resnet50(weights=weights)
         else:
             raise ValueError(f"unsupported pretrained architecture: {architecture}")
         self.backbone.fc = nn.Linear(self.backbone.fc.in_features, 1)
@@ -87,11 +93,30 @@ class PretrainedResNet(nn.Module):
         return self.backbone((x - self.mean) / self.std).squeeze(1)
 
 
+class PretrainedConvNeXt(nn.Module):
+    def __init__(self, prior: float, pretrained: bool):
+        super().__init__()
+        weights = ConvNeXt_Tiny_Weights.DEFAULT if pretrained else None
+        self.backbone = convnext_tiny(weights=weights)
+        in_features = self.backbone.classifier[2].in_features
+        self.backbone.classifier[2] = nn.Linear(in_features, 1)
+        p = min(max(float(prior), 1e-3), 1 - 1e-3)
+        nn.init.normal_(self.backbone.classifier[2].weight, std=1e-3)
+        nn.init.constant_(self.backbone.classifier[2].bias, math.log(p / (1 - p)))
+        self.register_buffer("mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1))
+        self.register_buffer("std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.backbone((x - self.mean) / self.std).squeeze(1)
+
+
 def build_model(cfg: dict, prior: float = 0.5, pretrained: bool = False) -> nn.Module:
     m = cfg["model"]
     architecture = m.get("architecture", "smallcnn")
-    if architecture in {"resnet18", "resnet34"}:
+    if architecture in {"resnet18", "resnet34", "resnet50"}:
         return PretrainedResNet(architecture, prior, pretrained)
+    if architecture == "convnext_tiny":
+        return PretrainedConvNeXt(prior, pretrained)
     if architecture != "smallcnn":
         raise ValueError(f"unknown model architecture: {architecture}")
     return SmallCNN(m["widths"], m["stem_stride"], m["stem_kernel"], m["dropout"], prior,

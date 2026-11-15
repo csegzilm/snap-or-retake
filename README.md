@@ -227,7 +227,7 @@ a result: the run starts before the seed is set.
 | `configs/reference.yaml` | data paths, image size, the network's widths, the training schedule |
 | `src/config.py` | reads the config; the seed, the device, mixed precision |
 | `src/data.py` | the tables, the folds, grey/RGB letterboxing, and augmentation |
-| `src/model.py` | the reference SmallCNN, optional pretrained ResNet-18, and checkpoint loading |
+| `src/model.py` | the reference SmallCNN, optional pretrained ResNet-18/34/50 and ConvNeXt-Tiny, and checkpoint loading |
 | `src/loss.py` | the loss, and how the network's output becomes a prediction: change the two together |
 | `src/optim.py` | the parameter groups and the learning-rate schedule |
 | `src/evaluate.py` | predictions for a set of photographs, and the RMSE |
@@ -241,9 +241,10 @@ a result: the run starts before the seed is set.
 | `EXPERIMENTS.md` | the template of your experiment log |
 | `Dockerfile`, `docker-compose*.yml`, `requirements.txt` | lab 3's environment, unchanged |
 
-`configs/pretrained_resnet18.yaml` uses torchvision's ImageNet-pretrained
-ResNet-18 weights. Its first run needs internet access to download the weights;
-torchvision caches them for later runs.
+The `configs/pretrained_*.yaml` experiments use torchvision's ImageNet-pretrained
+ResNet-18/34/50 or ConvNeXt-Tiny weights. The first run of each architecture
+needs internet access to download its weights; torchvision caches them for
+later runs.
 
 The choices, and the lab each one comes from:
 
