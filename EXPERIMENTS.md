@@ -25,7 +25,8 @@ table, marked "no", and the next step builds on the last one that did.
 | 5 | dropout 0 → 0.1 | Light regularization may reduce overfitting at the higher image resolution | `configs/image1024_dropout.yaml` | 0.1669 | 0.1691 | 0.2187 | 0.1791 | 0.1876 | no |
 | 6 | widths `[8,16,32,64]` → `[12,24,48,96]` | More channel capacity may represent the sparse-page patterns better | `configs/wide1024.yaml` | 0.1538 | 0.1672 | 0.2224 | 0.1760 | 0.1852 | yes |
 | 7 | average predictions from steps 4 and 6 | Their different capacities may provide complementary errors and reduce variance | `configs/image1024.yaml` + `configs/wide1024.yaml` | 0.1568 | 0.1694 | 0.2197 | 0.1740 | 0.1845 | yes |
-| 8 | batch size 32 → 16 for the wide ensemble component | Smaller updates may improve generalization without changing the model or the other ensemble member | `configs/image1024.yaml` + `configs/wide1024_batch16.yaml` | pending | pending | pending | pending | pending | pending |
+| 8 | batch size 32 → 16 for the wide ensemble component | Smaller updates may improve generalization without changing the model or the other ensemble member | `configs/image1024.yaml` + `configs/wide1024_batch16.yaml` | 0.1569 | 0.1675 | 0.2176 | 0.1740 | 0.1835 | yes |
+| 9 | stem stride 4 → 2 for the wide ensemble component | A finer early feature map may retain subtle blur and text detail | `configs/image1024.yaml` + `configs/wide1024_stride2_batch16.yaml` | 0.1538 | 0.1690 | 0.2129 | 0.1676 | 0.1797 | yes |
 
 **Selected submission:** step __, `submissions/<file>.csv`, public RMSE ____,
 checkpoint `<path or link>`.
