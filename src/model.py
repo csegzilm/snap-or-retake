@@ -99,7 +99,17 @@ class PretrainedCNN(nn.Module):
         p = min(max(float(prior), 1e-3), 1 - 1e-3)
         nn.init.normal_(self.head.weight, std=1e-3)
         nn.init.constant_(self.head.bias, math.log(p / (1 - p)))
-        self.freeze = freeze                                  # TASK 2 replaces this line
+        # TASK 2a: the parts that do not learn
+        self.frozen = {"none": [], "trunk": [self.trunk],
+                       "backbone": [self.trunk, self.tail]}[freeze]
+        for part in self.frozen:
+            part.requires_grad_(False)
+
+    def train(self, mode: bool = True) -> "PretrainedCNN":
+        super().train(mode)
+        for part in self.frozen:          # frozen BatchNorm keeps ImageNet's statistics
+            part.eval()
+        return self
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         # x: (N, 1, H, W) grey photographs in [0, 1], as Photos returns them
