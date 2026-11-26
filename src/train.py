@@ -133,8 +133,7 @@ def main() -> None:
     # validation fold) and stored inside the model, so they travel with the
     # checkpoint and predict.py applies exactly the same standardisation.
     dev = device()
-    model = build_model(cfg, prior=float(tr[TARGET].mean()),
-                        pretrained=cfg["model"].get("pretrained", False))
+    model = build_model(cfg, prior=float(tr[TARGET].mean()))
     if cfg["model"].get("architecture", "smallcnn") == "smallcnn":
         mean, std = pixel_stats(Photos([cache_path(cfg, "train", i) for i in tr["image_id"]],
                                        size=d["image_size"], channels=d.get("channels", 1)))
