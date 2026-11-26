@@ -77,7 +77,7 @@ def main() -> None:
     d, t = cfg["data"], cfg["train"]
     # The run's name ends up in every file it writes; keep it unique if you
     # change something that is not in it (or pass another --out).
-    architecture = cfg["model"].get("architecture", "smallcnn")
+    architecture = cfg["model"].get("name", cfg["model"].get("architecture", "smallcnn"))
     name = f"{architecture}_{d['image_size']}_fold{a.fold}_seed{cfg['seed']}"
     # Weights & Biases, before the seed is set: whatever the logging does, it
     # cannot change a random number the training draws. The --out folder is
@@ -134,7 +134,7 @@ def main() -> None:
     # checkpoint and predict.py applies exactly the same standardisation.
     dev = device()
     model = build_model(cfg, prior=float(tr[TARGET].mean()))
-    if cfg["model"].get("architecture", "smallcnn") == "smallcnn":
+    if hasattr(model, "in_mean"):                   # a pretrained network brings its own statistics
         mean, std = pixel_stats(Photos([cache_path(cfg, "train", i) for i in tr["image_id"]],
                                        size=d["image_size"], channels=d.get("channels", 1)))
         model.in_mean.fill_(mean)
