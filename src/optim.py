@@ -21,15 +21,30 @@ def lr_at(step: int, total: int, warmup: float) -> float:
     return 0.5 * (1 + math.cos(math.pi * (step - w) / max(1, total - w)))
 
 
-def param_groups(model: torch.nn.Module, weight_decay: float) -> list[dict]:
-    """Weight decay on the convolution and linear weights only, not on biases and norms (lab 4).
+def param_groups(model: torch.nn.Module, weight_decay: float, lr: float | None = None,
+                 backbone_lr_scale: float = 1.0) -> list[dict]:
+    """Split backbone/head rates and decay weights but not biases or normalisation parameters.
 
     Tensors with more than one dimension are convolution kernels and linear
     weight matrices; the one-dimensional ones are biases and the BatchNorm
     scales and shifts. Pulling those towards zero would only fight the
-    normalisation, so they get no decay.
+    normalisation, so they get no decay. An optional lower learning rate for
+    pretrained backbone parameters helps preserve transferred features.
     """
-    decay = [p for p in model.parameters() if p.ndim > 1]
-    no_decay = [p for p in model.parameters() if p.ndim <= 1]
-    return [{"params": decay, "weight_decay": weight_decay},
-            {"params": no_decay, "weight_decay": 0.0}]
+    groups: dict[tuple[bool, bool], list[torch.nn.Parameter]] = {}
+    head_prefixes = ("backbone.fc.", "backbone.classifier.2.", "backbone.head.")
+    for name, parameter in model.named_parameters():
+        is_backbone = name.startswith("backbone.") and not name.startswith(head_prefixes)
+        key = (is_backbone, parameter.ndim > 1)
+        groups.setdefault(key, []).append(parameter)
+
+    result = []
+    for (is_backbone, has_decay), parameters in groups.items():
+        group = {
+            "params": parameters,
+            "weight_decay": weight_decay if has_decay else 0.0,
+        }
+        if lr is not None:
+            group["lr"] = lr * (backbone_lr_scale if is_backbone else 1.0)
+        result.append(group)
+    return result
