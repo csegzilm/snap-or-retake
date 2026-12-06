@@ -26,6 +26,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--hflip", action="store_true",
                     help="average predictions for the original and horizontally flipped images")
+    ap.add_argument("--size", type=int, default=None,
+                    help="letterbox to this size instead of the training image_size (multi-scale TTA)")
     args = ap.parse_args()
 
     val_files = [sorted(folder.glob("*_val.csv")) for folder in args.folders]
@@ -50,8 +52,9 @@ def main() -> None:
             if missing:
                 ap.error(f"{len(missing)} cached validation images are missing; run python -m src.prepare")
             loader = DataLoader(
-                Photos(paths, size=cfg["data"]["image_size"],
-                       channels=cfg["data"].get("channels", 1)),
+                Photos(paths, size=args.size or cfg["data"]["image_size"],
+                       channels=cfg["data"].get("channels", 1),
+                       letterbox_size=cfg["data"].get("letterbox_size")),
                 batch_size=args.batch_size, num_workers=args.workers,
             )
             run_predictions.append(predict(model, loader, cfg["train"]["amp"], hflip=args.hflip))

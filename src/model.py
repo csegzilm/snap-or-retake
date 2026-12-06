@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import timm
 import torch
 import torch.nn as nn
 from torchvision.models import (
@@ -126,6 +127,35 @@ class PretrainedSwin(nn.Module):
         return self.backbone((x - self.mean) / self.std).squeeze(1)
 
 
+class TimmModel(nn.Module):
+    """Any pretrained timm backbone with a one-logit head, standardised with its own pretraining statistics."""
+
+    def __init__(self, name: str, prior: float, pretrained: bool, drop_path_rate: float = 0.0,
+                 n_aux: int = 0, global_pool: str = "avg"):
+        super().__init__()
+        self.backbone = timm.create_model(name, pretrained=pretrained, num_classes=1,
+                                          drop_path_rate=drop_path_rate, global_pool=global_pool)
+        # Auxiliary targets (e.g. the font size) are predicted from the same pooled
+        # features during training only; prediction never uses this head.
+        self.aux_head = nn.Linear(self.backbone.num_features, n_aux) if n_aux else None
+        head = self.backbone.get_classifier()
+        p = min(max(float(prior), 1e-3), 1 - 1e-3)
+        nn.init.normal_(head.weight, std=1e-3)
+        nn.init.constant_(head.bias, math.log(p / (1 - p)))
+        data_cfg = self.backbone.pretrained_cfg
+        self.register_buffer("mean", torch.tensor(data_cfg.get("mean", (0.485, 0.456, 0.406))).view(1, 3, 1, 1))
+        self.register_buffer("std", torch.tensor(data_cfg.get("std", (0.229, 0.224, 0.225))).view(1, 3, 1, 1))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.backbone((x - self.mean) / self.std).squeeze(1)
+
+    def forward_with_aux(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """The usability logit and the auxiliary outputs, from one pass through the backbone."""
+        f = self.backbone.forward_head(self.backbone.forward_features((x - self.mean) / self.std),
+                                       pre_logits=True)
+        return self.backbone.get_classifier()(f).squeeze(1), self.aux_head(f)
+
+
 def build_model(cfg: dict, prior: float = 0.5, pretrained: bool = False) -> nn.Module:
     m = cfg["model"]
     architecture = m.get("architecture", "smallcnn")
@@ -133,6 +163,10 @@ def build_model(cfg: dict, prior: float = 0.5, pretrained: bool = False) -> nn.M
         return PretrainedResNet(architecture, prior, pretrained)
     if architecture == "convnext_tiny":
         return PretrainedConvNeXt(prior, pretrained)
+    if architecture.startswith("timm:"):
+        return TimmModel(architecture.removeprefix("timm:"), prior, pretrained,
+                         m.get("drop_path_rate", 0.0), len(cfg["train"].get("aux_targets", {})),
+                         m.get("global_pool", "avg"))
     if architecture == "swin_t":
         return PretrainedSwin(prior, pretrained)
     if architecture != "smallcnn":

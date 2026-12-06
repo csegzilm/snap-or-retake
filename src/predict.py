@@ -28,6 +28,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--hflip", action="store_true",
                     help="average predictions for the original and horizontally flipped images")
+    ap.add_argument("--size", type=int, default=None,
+                    help="letterbox to this size instead of the training image_size (multi-scale TTA)")
     a = ap.parse_args()
 
     preds, sub = [], None
@@ -39,8 +41,9 @@ def main() -> None:
         if missing:
             raise SystemExit(f"{len(missing)} test photographs are not resized yet; "
                              f"run python -m src.prepare first")
-        dl = DataLoader(Photos(paths, size=cfg["data"]["image_size"],
-                               channels=cfg["data"].get("channels", 1)),
+        dl = DataLoader(Photos(paths, size=a.size or cfg["data"]["image_size"],
+                               channels=cfg["data"].get("channels", 1),
+                               letterbox_size=cfg["data"].get("letterbox_size")),
                         batch_size=a.batch_size, num_workers=a.workers)
         preds.append(predict(model, dl, cfg["train"]["amp"], hflip=a.hflip))
         print(f"{ck}: mean {preds[-1].mean():.4f}, sd {preds[-1].std():.4f}")

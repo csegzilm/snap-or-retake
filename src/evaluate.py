@@ -17,12 +17,14 @@ def predict(model: nn.Module, loader, amp: bool = True, hflip: bool = False) -> 
     out = []
     for x, _ in loader:
         x = x.to(dev, non_blocking=True)
+        tiles = x.shape[1] if x.ndim == 5 else 1        # B x tiles x C x H x W: mean over the tiles
+        x = x.flatten(0, 1) if x.ndim == 5 else x
         with autocast(dev, amp):
             prediction = to_prediction(model(x))
             if hflip:
                 flipped = to_prediction(model(torch.flip(x, dims=(-1,))))
                 prediction = (prediction + flipped) / 2
-            out.append(prediction.cpu())
+            out.append(prediction.view(-1, tiles).mean(1).cpu())
     return torch.cat(out).numpy()
 
 

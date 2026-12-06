@@ -97,16 +97,38 @@ class Photos(Dataset):
     """
 
     def __init__(self, paths, targets=None, size: int = 768, augment: bool = False,
-                 max_shift: int = 16, channels: int = 1):
+                 max_shift: int = 16, channels: int = 1, aux=None, letterbox_size: int | None = None):
         self.paths = list(paths)
+        # With letterbox_size > size, the page is letterboxed to letterbox_size and the
+        # network sees size x size windows of it: one random window when augmenting
+        # (training), otherwise the four corner windows, which overlap and cover the
+        # whole page; the prediction is then the mean over those tiles.
+        self.letterbox_size = letterbox_size if letterbox_size and letterbox_size > size else None
         self.targets = None if targets is None else np.asarray(targets, np.float32)
+        self.aux = None if aux is None else np.asarray(aux, np.float32)
         self.size, self.augment, self.max_shift, self.channels = size, augment, max_shift, channels
 
     def __len__(self) -> int:
         return len(self.paths)
 
+    def tiles(self, x: np.ndarray) -> np.ndarray:
+        """The four corner windows of a letterboxed page, stacked on a new first axis."""
+        far = self.letterbox_size - self.size
+        return np.stack([x[y:y + self.size, z:z + self.size] for y in (0, far) for z in (0, far)])
+
     def __getitem__(self, i: int):
-        x = letterbox(self.paths[i], self.size, self.channels)
+        if self.letterbox_size:
+            x = letterbox(self.paths[i], self.letterbox_size, self.channels)
+            if not self.augment:
+                t = self.tiles(x)
+                t = t[:, None] if t.ndim == 3 else np.moveaxis(t, -1, 1)
+                t = torch.from_numpy(np.ascontiguousarray(t)).float().div_(255)
+                y = torch.tensor(self.targets[i]) if self.targets is not None else torch.tensor(float("nan"))
+                return t, y
+            dy, dx = np.random.randint(0, self.letterbox_size - self.size + 1, size=2)
+            x = x[dy:dy + self.size, dx:dx + self.size]
+        else:
+            x = letterbox(self.paths[i], self.size, self.channels)
         if self.augment:
             if np.random.rand() < 0.5:
                 x = x[:, ::-1]
@@ -123,6 +145,8 @@ class Photos(Dataset):
             x = np.moveaxis(x, -1, 0)
         x = torch.from_numpy(x).float().div_(255)
         y = torch.tensor(self.targets[i]) if self.targets is not None else torch.tensor(float("nan"))
+        if self.aux is not None:
+            return x, y, torch.from_numpy(self.aux[i])
         return x, y
 
 

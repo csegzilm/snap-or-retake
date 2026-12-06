@@ -46,7 +46,7 @@ from src.data import TARGET, Photos, assign_folds, cache_path, train_table, work
 from src.evaluate import predict, rmse
 from src.loss import loss_fn
 from src.model import build_model
-from src.optim import lr_at, param_groups
+from src.optim import layer_decay_groups, lr_at, param_groups
 
 
 def pixel_stats(ds: Photos, n: int = 200) -> tuple[float, float]:
@@ -79,7 +79,7 @@ def main() -> None:
     # The run's name ends up in every file it writes; keep it unique if you
     # change something that is not in it (or pass another --out).
     architecture = cfg["model"].get("architecture", "smallcnn")
-    name = f"{architecture}_{d['image_size']}_fold{a.fold}_seed{cfg['seed']}"
+    name = f"{architecture.replace(':', '-')}_{d['image_size']}_fold{a.fold}_seed{cfg['seed']}"
     # Weights & Biases, before the seed is set: whatever the logging does, it
     # cannot change a random number the training draws. The --out folder is
     # the group, so the four fold runs of one experiment sit together.
@@ -108,10 +108,23 @@ def main() -> None:
     # batch, so that every step's gradient is averaged over the same number of
     # photographs. The generator seeds the shuffling, worker_init the
     # augmentation in each worker process.
+    # Auxiliary targets: training-only columns of train.csv (e.g. size_pt), each
+    # min-max scaled with fixed bounds from the config, predicted by a second
+    # head and added to the loss with its weight. They shape the features; the
+    # usability prediction itself never sees them, so the test set needs none.
+    aux_targets = t.get("aux_targets", {})
+
+    def aux_matrix(rows):
+        if not aux_targets:
+            return None
+        return np.stack([(rows[c].to_numpy(np.float32) - a["low"]) / (a["high"] - a["low"])
+                         for c, a in aux_targets.items()], axis=1)
+
     def loader(rows, augment):
         ds = Photos([cache_path(cfg, "train", i) for i in rows["image_id"]], rows[TARGET],
                     size=d["image_size"], augment=augment, max_shift=t["max_shift"],
-                    channels=d.get("channels", 1))
+                    channels=d.get("channels", 1), aux=aux_matrix(rows) if augment else None,
+                    letterbox_size=d.get("letterbox_size"))
         g = torch.Generator().manual_seed(cfg["seed"])
         sampler = None
         if augment and t.get("family_balanced", False):
@@ -152,11 +165,12 @@ def main() -> None:
 
     # --- 5. Optimiser and schedule. AdamW with decoupled weight decay; the
     # scheduler is stepped after every batch, so `total` counts batches.
-    opt = torch.optim.AdamW(
-        param_groups(model, t["weight_decay"], t["lr"],
-                     backbone_lr_scale=t.get("backbone_lr_scale", 1.0)),
-        lr=t["lr"],
-    )
+    if t.get("layer_decay") is not None:
+        groups = layer_decay_groups(model, t["weight_decay"], t["lr"], t["layer_decay"])
+    else:
+        groups = param_groups(model, t["weight_decay"], t["lr"],
+                              backbone_lr_scale=t.get("backbone_lr_scale", 1.0))
+    opt = torch.optim.AdamW(groups, lr=t["lr"])
     total = t["epochs"] * len(train_dl)
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: lr_at(s, total, t["warmup"]))
 
@@ -164,15 +178,23 @@ def main() -> None:
     for epoch in range(1, t["epochs"] + 1):
         model.train()                               # BatchNorm uses batch statistics
         start, losses = time.time(), []
-        for x, y in train_dl:
-            x, y = x.to(dev, non_blocking=True), y.to(dev, non_blocking=True)
+        for batch in train_dl:
+            x, y = batch[0].to(dev, non_blocking=True), batch[1].to(dev, non_blocking=True)
             # The forward pass in bfloat16 where the GPU supports it (faster,
             # half the memory); the loss in full precision.
             with autocast(dev, t["amp"]):
-                logit = model(x)
+                if aux_targets:
+                    logit, aux_out = model.forward_with_aux(x)
+                else:
+                    logit = model(x)
             # MSE on the sigmoid of the logit (src/loss.py): the prediction
             # stays in [0, 1] like the label, the loss is the square of the metric.
             loss = loss_fn(logit, y)
+            if aux_targets:
+                aux_y = batch[2].to(dev, non_blocking=True)
+                weights = torch.tensor([a["weight"] for a in aux_targets.values()], device=dev)
+                aux_loss = ((aux_out.float() - aux_y) ** 2).mean(0)
+                loss = loss + (weights * aux_loss).sum()
             opt.zero_grad(set_to_none=True)
             loss.backward()
             # Clipping the gradient norm at 1 stops a single bad batch from

@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 import torch
+from timm.optim import param_groups_layer_decay
 
 
 def lr_at(step: int, total: int, warmup: float) -> float:
@@ -48,3 +49,23 @@ def param_groups(model: torch.nn.Module, weight_decay: float, lr: float | None =
             group["lr"] = lr * (backbone_lr_scale if is_backbone else 1.0)
         result.append(group)
     return result
+
+
+def layer_decay_groups(model: torch.nn.Module, weight_decay: float, lr: float,
+                       layer_decay: float) -> list[dict]:
+    """Layer-wise learning-rate decay for a timm backbone: each layer group below the head
+    learns `layer_decay` times slower than the one above it.
+
+    The deepest layers keep the full rate, the stem gets layer_decay ** (number of
+    groups - 1) of it, so the generic low-level features of the pretraining change
+    least. Parameters outside the backbone (the auxiliary head) learn at the full rate.
+    """
+    groups = param_groups_layer_decay(model.backbone, weight_decay=weight_decay,
+                                      layer_decay=layer_decay)
+    for g in groups:
+        g["lr"] = lr * g.pop("lr_scale")
+    rest = [p for n, p in model.named_parameters() if not n.startswith("backbone.")]
+    if rest:
+        groups.append({"params": [p for p in rest if p.ndim > 1], "weight_decay": weight_decay, "lr": lr})
+        groups.append({"params": [p for p in rest if p.ndim <= 1], "weight_decay": 0.0, "lr": lr})
+    return [g for g in groups if g["params"]]
