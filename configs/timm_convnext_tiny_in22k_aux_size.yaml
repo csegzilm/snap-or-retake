@@ -1,0 +1,38 @@
+# timm ConvNeXt-Tiny in22k plus an auxiliary font-size head (training only).
+# The fold-wise residuals of the ConvNeXt ensemble were biased by font size
+# (small fonts over-, large fonts under-predicted): the same blur hurts small
+# text more. Predicting size_pt from the same features should make them encode
+# text scale; size_pt is scaled from [7, 13] pt to [0, 1], close to the label's
+# variance, and weighted equally with the usability loss.
+seed: 42
+
+data:
+  raw: data/raw
+  work: data/work/reference
+  cache_size: 1024
+  image_size: 768
+  channels: 3
+
+split:
+  column: group_strict
+  n_folds: 4
+
+model:
+  architecture: "timm:convnext_tiny.fb_in22k_ft_in1k_384"
+  drop_path_rate: 0.1
+  pretrained: true
+
+train:
+  epochs: 10
+  batch_size: 4
+  lr: 1.0e-4
+  weight_decay: 0.01
+  warmup: 0.1
+  aux_targets:
+    size_pt: {low: 7.0, high: 13.0, weight: 1.0}
+  max_shift: 16
+  amp: true
+  num_workers: 4
+
+wandb:
+  project: snap-or-retake

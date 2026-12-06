@@ -1,0 +1,38 @@
+# Auxiliary-head in22k ConvNeXt-Tiny (step 63) trained on random 1024 px crops of the
+# page letterboxed to 1536 px, predicted as the mean of four overlapping 1024 px tiles.
+# The residuals are worst for small fonts, where the 768 px input leaves too few pixels
+# per character; the whole page at 1024 px did not help (step 60), so the network keeps
+# a moderate input size and sees 2x more pixels per character than at 768 px.
+seed: 42
+
+data:
+  raw: data/raw
+  work: data/work/hires
+  cache_size: 1536
+  image_size: 1024
+  letterbox_size: 1536
+  channels: 3
+
+split:
+  column: group_strict
+  n_folds: 4
+
+model:
+  architecture: "timm:convnext_tiny.fb_in22k_ft_in1k_384"
+  drop_path_rate: 0.1
+  pretrained: true
+
+train:
+  epochs: 10
+  batch_size: 4
+  lr: 1.0e-4
+  weight_decay: 0.01
+  warmup: 0.1
+  aux_targets:
+    size_pt: {low: 7.0, high: 13.0, weight: 0.1}
+  max_shift: 16
+  amp: true
+  num_workers: 4
+
+wandb:
+  project: snap-or-retake

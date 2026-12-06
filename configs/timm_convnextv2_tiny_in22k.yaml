@@ -1,0 +1,31 @@
+# timm convnextv2_tiny.fcmae_ft_in22k_in1k_384: same recipe as the 768 px ConvNeXt-Tiny, different pretraining.
+seed: 42
+
+data:
+  raw: data/raw
+  work: data/work/reference
+  cache_size: 1024
+  image_size: 768
+  channels: 3
+
+split:
+  column: group_strict
+  n_folds: 4
+
+model:
+  architecture: "timm:convnextv2_tiny.fcmae_ft_in22k_in1k_384"
+  drop_path_rate: 0.1
+  pretrained: true
+
+train:
+  epochs: 10
+  batch_size: 4
+  lr: 1.0e-4
+  weight_decay: 0.01
+  warmup: 0.1
+  max_shift: 16
+  amp: true
+  num_workers: 4
+
+wandb:
+  project: snap-or-retake

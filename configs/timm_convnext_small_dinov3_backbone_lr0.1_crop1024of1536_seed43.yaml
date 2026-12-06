@@ -1,0 +1,36 @@
+# Second seed (43) of the crop model: same recipe, a different random draw, for seed averaging.
+# Low-rate DINOv3 ConvNeXt-Small (step 82) trained on random 1024 px crops of the page
+# letterboxed to 1536 px, predicted as the mean of four overlapping 1024 px tiles: the crop
+# recipe that added the most to the ensemble on the in12k Small (step 87).
+seed: 43
+
+data:
+  raw: data/raw
+  work: data/work/hires
+  cache_size: 1536
+  image_size: 1024
+  letterbox_size: 1536
+  channels: 3
+
+split:
+  column: group_strict
+  n_folds: 4
+
+model:
+  architecture: "timm:convnext_small.dinov3_lvd1689m"
+  drop_path_rate: 0.1
+  pretrained: true
+
+train:
+  epochs: 10
+  batch_size: 4
+  lr: 1.0e-4
+  backbone_lr_scale: 0.1
+  weight_decay: 0.01
+  warmup: 0.1
+  max_shift: 16
+  amp: true
+  num_workers: 4
+
+wandb:
+  project: snap-or-retake

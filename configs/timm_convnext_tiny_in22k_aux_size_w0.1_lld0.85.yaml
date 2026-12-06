@@ -1,0 +1,38 @@
+# Auxiliary-head in22k ConvNeXt-Tiny (step 63) with layer-wise learning-rate decay 0.85:
+# DINOv3, ConvNeXt-V2 and the ImageNet-12k models collapsed at the full rate and only
+# learned with a lower backbone rate, so the full rate is likely too aggressive for the
+# lower layers of every pretrained backbone. Each of the 20 layer groups learns 0.85x
+# as fast as the one above it (stem: 0.045x), the head and the top stage at 1e-4.
+seed: 42
+
+data:
+  raw: data/raw
+  work: data/work/reference
+  cache_size: 1024
+  image_size: 768
+  channels: 3
+
+split:
+  column: group_strict
+  n_folds: 4
+
+model:
+  architecture: "timm:convnext_tiny.fb_in22k_ft_in1k_384"
+  drop_path_rate: 0.1
+  pretrained: true
+
+train:
+  epochs: 10
+  batch_size: 4
+  lr: 1.0e-4
+  layer_decay: 0.85
+  weight_decay: 0.01
+  warmup: 0.1
+  aux_targets:
+    size_pt: {low: 7.0, high: 13.0, weight: 0.1}
+  max_shift: 16
+  amp: true
+  num_workers: 4
+
+wandb:
+  project: snap-or-retake
