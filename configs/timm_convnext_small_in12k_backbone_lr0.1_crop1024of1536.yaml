@@ -1,0 +1,35 @@
+# Low-rate ImageNet-12k ConvNeXt-Small (step 81) trained on random 1024 px crops of the page
+# letterboxed to 1536 px, predicted as the mean of four overlapping 1024 px tiles: the crop
+# recipe of step 80, which helped the Tiny on 7 pt pages, the largest residuals.
+seed: 42
+
+data:
+  raw: data/raw
+  work: data/work/hires
+  cache_size: 1536
+  image_size: 1024
+  letterbox_size: 1536
+  channels: 3
+
+split:
+  column: group_strict
+  n_folds: 4
+
+model:
+  architecture: "timm:convnext_small.in12k_ft_in1k_384"
+  drop_path_rate: 0.1
+  pretrained: true
+
+train:
+  epochs: 10
+  batch_size: 4
+  lr: 1.0e-4
+  backbone_lr_scale: 0.1
+  weight_decay: 0.01
+  warmup: 0.1
+  max_shift: 16
+  amp: true
+  num_workers: 4
+
+wandb:
+  project: snap-or-retake

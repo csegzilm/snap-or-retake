@@ -1,4 +1,154 @@
-# The reference solution
+# Snap or Retake: Document Photo Usability
+
+My solution: an equal average of **five ConvNeXt-Small networks**, each
+fine-tuned with its backbone at a tenth of the head's learning rate, each
+trained once on every training photograph. It is step 88 of
+[`EXPERIMENTS.md`](EXPERIMENTS.md), which records every step from the
+reference on, the ones that did not help included.
+
+| RMSE | 4-fold CV by `group_strict` (out-of-fold) |
+|---|---|
+| constant (the training mean) | 0.2303 |
+| reference (step 0) | 0.1937 |
+| **selected submission (step 88)** | **0.1014** |
+
+The selected Kaggle submission is
+`submissions/step88_full_data_equal_five_small.csv`.
+
+## The five members
+
+| config | backbone (timm) | input |
+|---|---|---|
+| `configs/timm_convnext_small_in12k_backbone_lr0.1.yaml` | `convnext_small.in12k_ft_in1k_384` | the whole page, 768 px |
+| `configs/timm_convnext_small_dinov3_backbone_lr0.1.yaml` | `convnext_small.dinov3_lvd1689m` | the whole page, 768 px |
+| `configs/timm_convnext_small_dinov3_backbone_lr0.1_aux_size_w0.1.yaml` | `convnext_small.dinov3_lvd1689m`, plus an auxiliary head that predicts the font size (`size_pt`, loss weight 0.1) | the whole page, 768 px |
+| `configs/timm_convnext_small_in12k_backbone_lr0.1_crop1024of1536.yaml` | `convnext_small.in12k_ft_in1k_384` | random 1024 px crops of the page letterboxed to 1536 px; prediction is the mean over four overlapping 1024 px corner tiles |
+| `configs/timm_convnext_small_dinov3_backbone_lr0.1_crop1024of1536.yaml` | `convnext_small.dinov3_lvd1689m` | as above |
+
+What each part adds, and why, is in `EXPERIMENTS.md` (steps 73–88). The short
+version: at the full learning rate several pretrained backbones collapsed to a
+constant; a ten times lower backbone rate fixed them and made the Small
+networks the best single models (steps 79–82). The crop members see small
+print at twice the pixels per character, where the full-page members make
+their largest errors, so their errors differ (steps 80, 87, 88).
+
+## Reproduce the selected submission
+
+Set up Docker and the data as described in [Set it up](#set-it-up) and
+[The data](#the-data) below. `requirements.txt` adds `timm`, so **rebuild the
+image** first (`docker compose build`). The first run of each backbone
+downloads its pretrained weights from the Hugging Face Hub, so it needs
+internet access.
+
+**1. Resize the photographs once**, to the two caches the configs read
+(`data/work/reference`, 1024 px, and `data/work/hires`, 1536 px):
+
+```bash
+docker compose run --rm dev python -m src.prepare
+docker compose run --rm dev python -m src.prepare --config configs/timm_convnext_small_in12k_backbone_lr0.1_crop1024of1536.yaml
+```
+
+**2. Train the five networks on every training photograph.** This step can be
+skipped by downloading the checkpoints (next section) into the same paths.
+
+```bash
+for c in timm_convnext_small_in12k_backbone_lr0.1 \
+         timm_convnext_small_dinov3_backbone_lr0.1 \
+         timm_convnext_small_dinov3_backbone_lr0.1_aux_size_w0.1 \
+         timm_convnext_small_in12k_backbone_lr0.1_crop1024of1536 \
+         timm_convnext_small_dinov3_backbone_lr0.1_crop1024of1536; do
+  docker compose run --rm dev python -m src.train --fold all --config configs/$c.yaml --out models/full/$c
+done
+```
+
+About 9 minutes per 768 px network and 11 minutes per crop network on an
+NVIDIA A100 (20 GB). Each writes `models/full/<config>/<name>_foldall_seed42.pt`.
+
+**3. Predict the test set with each network, then average the five:**
+
+```bash
+for c in timm_convnext_small_in12k_backbone_lr0.1 \
+         timm_convnext_small_dinov3_backbone_lr0.1 \
+         timm_convnext_small_dinov3_backbone_lr0.1_aux_size_w0.1 \
+         timm_convnext_small_in12k_backbone_lr0.1_crop1024of1536 \
+         timm_convnext_small_dinov3_backbone_lr0.1_crop1024of1536; do
+  docker compose run --rm dev python -m src.predict models/full/$c/*_foldall_seed42.pt \
+      --batch-size 4 --out submissions/full/$c.csv
+done
+
+F=submissions/full
+docker compose run --rm dev python scripts/blend.py \
+    $F/timm_convnext_small_in12k_backbone_lr0.1.csv:1 \
+    $F/timm_convnext_small_dinov3_backbone_lr0.1.csv:1 \
+    $F/timm_convnext_small_dinov3_backbone_lr0.1_aux_size_w0.1.csv:1 \
+    $F/timm_convnext_small_in12k_backbone_lr0.1_crop1024of1536.csv:1 \
+    $F/timm_convnext_small_dinov3_backbone_lr0.1_crop1024of1536.csv:1 \
+    --out submissions/step88_full_data_equal_five_small.csv
+docker compose run --rm dev python scripts/check_submission.py submissions/step88_full_data_equal_five_small.csv
+```
+
+The seed is fixed, so the same GPU gives the same numbers; another GPU does the
+arithmetic in a slightly different order and moves the predictions a little.
+
+### The checkpoints
+
+The five checkpoints behind the selected submission are too large for git
+(about 198 MB each). Download them from **<LINK>** and put each one at the
+path in the first column; step 3 then runs without step 2.
+
+| path | size (bytes) | SHA-256 |
+|---|---|---|
+| `models/full/timm_convnext_small_in12k_backbone_lr0.1/timm-convnext_small.in12k_ft_in1k_384_768_foldall_seed42.pt` | 197980907 | `9255f87b1e2b4d73fc499e886252de056e1605cd7fcc41aa79aed3d3d6239933` |
+| `models/full/timm_convnext_small_dinov3_backbone_lr0.1/timm-convnext_small.dinov3_lvd1689m_768_foldall_seed42.pt` | 197980203 | `9ebe0edccd0bd0ff0ae60f3baf2528d8469dc0518c0be40b710a9b5a95e48464` |
+| `models/full/timm_convnext_small_dinov3_backbone_lr0.1_aux_size_w0.1/timm-convnext_small.dinov3_lvd1689m_768_foldall_seed42.pt` | 197984133 | `a57203fdbdb8fb48c3781f80f0371be28dd580298a6284c0f5df3c2469b51c8b` |
+| `models/full/timm_convnext_small_in12k_backbone_lr0.1_crop1024of1536/timm-convnext_small.in12k_ft_in1k_384_1024_foldall_seed42.pt` | 197981323 | `40b90bb0d18a2555ccd157d9b29d805d6de6a8cc8b9ae18724f2af00a5287644` |
+| `models/full/timm_convnext_small_dinov3_backbone_lr0.1_crop1024of1536/timm-convnext_small.dinov3_lvd1689m_1024_foldall_seed42.pt` | 197980619 | `f160920a5d70d5e2ed847505afa3b1d662dd04add8e9d4d33cde639bffeddd2b` |
+
+Check them after the download with `sha256sum models/full/*/*.pt`.
+
+### Reproduce the out-of-fold number (0.1014)
+
+Train each of the five configs on the four folds (`--fold 0` to `3`,
+`--out models/<config>`), then score the equal average of the five fold
+folders:
+
+```bash
+docker compose run --rm dev python scripts/blend.py \
+    models/timm_convnext_small_in12k_backbone_lr0.1 \
+    models/timm_convnext_small_dinov3_backbone_lr0.1 \
+    models/timm_convnext_small_dinov3_backbone_lr0.1_aux_size_w0.1 \
+    models/timm_convnext_small_in12k_backbone_lr0.1_crop1024of1536 \
+    models/timm_convnext_small_dinov3_backbone_lr0.1_crop1024of1536
+```
+
+It prints the four fold RMSEs (0.1047, 0.1100, 0.1010, 0.0941) and the pooled
+out-of-fold RMSE, 0.101429.
+
+## Pretrained weights and licences
+
+Pretrained weights must permit commercial use (competition rules). The
+ImageNet-12k ConvNeXt weights are Apache-2.0. The DINOv3 weights are under the
+[DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license),
+which permits it with an acknowledgement:
+
+**Built with DINOv3.**
+
+No OCR engine, no feature derived from one and no network call is used at
+prediction time; each test photograph is predicted from itself alone.
+
+## Beyond the score
+
+`analysis/` holds the error analysis, written up in the second half of
+`EXPERIMENTS.md`: residuals by font size, a hand-made blur baseline
+(Laplacian variance with gradient boosting), what the auxiliary font-size head
+learned, and Grad-CAM maps of where the network looks.
+
+---
+
+# The reference solution this repository started from
+
+The rest of this README is the reference solution's, kept because the setup,
+the data and the validation it describes still apply.
 
 This is the model behind the **Reference solution** line on the leaderboard of
 the **Snap or Retake: Document Photo Usability** competition, and a repository
@@ -231,20 +381,22 @@ a result: the run starts before the seed is set.
 |---|---|
 | `configs/reference.yaml` | data paths, image size, the network's widths, the training schedule |
 | `src/config.py` | reads the config; the seed, the device, mixed precision |
-| `src/data.py` | the tables, the folds, grey/RGB letterboxing, and augmentation |
-| `src/model.py` | the reference SmallCNN, optional pretrained ResNet-18/34/50, ConvNeXt-Tiny and Swin-T, and checkpoint loading |
+| `src/data.py` | the tables, the folds, grey/RGB letterboxing, and augmentation; auxiliary targets; random crops of a larger letterbox in training and four-tile prediction (`letterbox_size`) |
+| `src/model.py` | the reference SmallCNN, optional pretrained ResNet-18/34/50, ConvNeXt-Tiny and Swin-T, any timm backbone (`timm:<name>`) with an optional auxiliary head, and checkpoint loading |
 | `src/loss.py` | the loss, and how the network's output becomes a prediction: change the two together |
-| `src/optim.py` | the parameter groups and the learning-rate schedule |
+| `src/optim.py` | the parameter groups (with an optional lower backbone rate or layer-wise decay) and the learning-rate schedule |
 | `src/evaluate.py` | predictions for a set of photographs, and the RMSE |
 | `src/prepare.py` | resizes every photograph once to 1024 px on the long side |
 | `src/train.py` | one training run, on three folds or on all of them: puts the pieces above together |
-| `src/predict.py` | one or more checkpoints in, a submission out; optional horizontal-flip test-time augmentation |
+| `src/predict.py` | one or more checkpoints in, a submission out; optional horizontal-flip and multi-scale test-time augmentation |
 | `src/tracking.py` | the Weights & Biases logging of `train.py` |
 | `scripts/sanity.py` | the checks before training (lab 4) |
 | `scripts/check_submission.py` | checks a submission file before you upload it |
+| `scripts/blend.py` | the out-of-fold RMSE of a weighted blend of fold folders, or a blended submission from CSVs |
+| `analysis/` | the error analysis of `EXPERIMENTS.md` (residuals, blur baseline, auxiliary head, Grad-CAM) |
 | `scripts/check_env.py` | checks the container, as in lab 3 |
-| `EXPERIMENTS.md` | the template of your experiment log |
-| `Dockerfile`, `docker-compose*.yml`, `requirements.txt` | lab 3's environment, unchanged |
+| `EXPERIMENTS.md` | the experiment log, from the reference to the selected submission |
+| `Dockerfile`, `docker-compose*.yml`, `requirements.txt` | lab 3's environment, plus `timm` |
 
 The `configs/pretrained_*.yaml` experiments use torchvision's ImageNet-pretrained
 ResNet-18/34/50, ConvNeXt-Tiny or Swin-T weights. The first run of each
